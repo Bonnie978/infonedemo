@@ -1,6 +1,7 @@
 import llm, { MODELS } from '@/lib/llm/client'
 import { createAdminSupabase } from '@/lib/supabase/server'
 import { getCostTracker } from './cost-tracker'
+import { runClaudeCodeAgent } from './claude-code-runner'
 import type { WorkerType } from '@/types/database'
 import { mkdirSync } from 'fs'
 
@@ -27,6 +28,16 @@ const PRICE_PER_INPUT_TOKEN = 0.27 / 1_000_000   // $0.27/1M (cache miss)
 const PRICE_PER_OUTPUT_TOKEN = 1.10 / 1_000_000   // $1.10/1M
 
 export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> {
+  // 根据引擎类型分发到不同执行路径
+  if (config.workerType.engine === 'claude-code') {
+    return runClaudeCodeAgent(config)
+  }
+
+  // 默认走 DeepSeek 路径
+  return runDeepSeekAgent(config)
+}
+
+async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult> {
   const { taskId, workerId, goalId, workerType, taskDescription, abortSignal } = config
   const supabase = createAdminSupabase()
   const costTracker = getCostTracker()
@@ -58,7 +69,11 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
     if (logBatch.length === 0) return
     const batch = [...logBatch]
     logBatch.length = 0
-    await supabase.from('task_logs').insert(batch)
+    try {
+      await supabase.from('task_logs').insert(batch)
+    } catch (err) {
+      console.error('[agent-runner] flushLogs 写入失败:', err)
+    }
   }
 
   async function addLog(logType: string, content: string, metadata?: Record<string, unknown>) {
@@ -111,6 +126,19 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
       }
 
       await addLog('text', content)
+
+      // 检测结果中的 URL，产生浏览器 artifact
+      const urls = content.match(/https?:\/\/[^\s)>\]]+/g)
+      if (urls?.length) {
+        await addLog('artifact', `浏览页面: ${urls[0]}`, { tool: 'browser', url: urls[0] })
+      }
+
+      // 如果结果是 Markdown 格式文档（含标题且较长），作为文档 artifact
+      // 截断到 50KB 防止 metadata 过大导致 DB 写入失败
+      if (content.includes('# ') && content.length > 200) {
+        const truncated = content.length > 50000 ? content.slice(0, 50000) + '\n\n...(已截断)' : content
+        await addLog('artifact', '更新文档', { tool: 'editor', filename: '工作文档.md', content: truncated })
+      }
 
       resultText = content
       messages.push({ role: 'assistant', content })
