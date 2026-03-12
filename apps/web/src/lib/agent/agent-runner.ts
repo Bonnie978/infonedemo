@@ -1,4 +1,4 @@
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import llm, { MODELS } from '@/lib/llm/client'
 import { createAdminSupabase } from '@/lib/supabase/server'
 import { getCostTracker } from './cost-tracker'
 import type { WorkerType } from '@/types/database'
@@ -10,6 +10,7 @@ export interface AgentRunConfig {
   goalId: string
   workerType: WorkerType
   taskDescription: string
+  abortSignal?: AbortSignal
 }
 
 export interface AgentRunResult {
@@ -21,8 +22,12 @@ export interface AgentRunResult {
   outputTokens: number
 }
 
+// DeepSeek 价格估算 (deepseek-chat)
+const PRICE_PER_INPUT_TOKEN = 0.27 / 1_000_000   // $0.27/1M (cache miss)
+const PRICE_PER_OUTPUT_TOKEN = 1.10 / 1_000_000   // $1.10/1M
+
 export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> {
-  const { taskId, workerId, goalId, workerType, taskDescription } = config
+  const { taskId, workerId, goalId, workerType, taskDescription, abortSignal } = config
   const supabase = createAdminSupabase()
   const costTracker = getCostTracker()
 
@@ -57,14 +62,7 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
   }
 
   async function addLog(logType: string, content: string, metadata?: Record<string, unknown>) {
-    logBatch.push({
-      task_id: taskId,
-      worker_id: workerId,
-      log_type: logType,
-      content,
-      metadata,
-    })
-    // 每500ms批量写入
+    logBatch.push({ task_id: taskId, worker_id: workerId, log_type: logType, content, metadata })
     if (Date.now() - lastFlush >= 500) {
       lastFlush = Date.now()
       await flushLogs()
@@ -74,59 +72,66 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
   try {
     await addLog('system', `任务开始执行: ${taskDescription}`)
 
-    for await (const message of query({
-      prompt: taskDescription,
-      options: {
-        cwd: workspacePath,
-        systemPrompt: workerType.system_prompt,
-        allowedTools: workerType.allowed_tools.length > 0 ? workerType.allowed_tools : ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep'],
-        maxTurns: workerType.max_turns || 30,
-        maxBudgetUsd: workerType.cost_limit_usd || 1.0,
-        permissionMode: 'bypassPermissions',
-        allowDangerouslySkipPermissions: true,
-      },
-    })) {
-      if ('result' in message) {
-        resultText = message.result as string
-        // 提取成本信息
-        if ('total_cost_usd' in message) {
-          totalCost = (message as Record<string, unknown>).total_cost_usd as number || 0
-        }
-        if ('usage' in message) {
-          const usage = (message as Record<string, unknown>).usage as Record<string, number>
-          totalInputTokens = usage?.input_tokens || 0
-          totalOutputTokens = usage?.output_tokens || 0
-        }
-        await addLog('text', resultText)
-      } else if (message.type === 'assistant') {
-        // 助手消息 — 文本输出
-        const msg = message as unknown as Record<string, unknown>
-        const content = typeof msg.content === 'string'
-          ? msg.content
-          : JSON.stringify(msg.content)
-        await addLog('text', content)
-      } else if (message.type === 'system') {
-        if (message.subtype === 'init') {
-          await addLog('system', `Agent 会话初始化 (session: ${message.session_id})`)
-        }
+    // 使用 DeepSeek 多轮对话模拟 Agent 执行
+    // 由于没有内置工具，我们让 LLM 直接完成任务
+    const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
+      { role: 'system', content: workerType.system_prompt },
+      { role: 'user', content: taskDescription },
+    ]
+
+    const maxTurns = Math.min(workerType.max_turns || 3, 5) // DeepSeek 限制轮次节省成本
+    let turn = 0
+
+    while (turn < maxTurns) {
+      if (abortSignal?.aborted) {
+        throw new Error('任务被用户中断')
       }
+
+      turn++
+      await addLog('system', `第 ${turn}/${maxTurns} 轮对话`)
+
+      const response = await llm.chat.completions.create({
+        model: MODELS.chat,
+        messages,
+        max_tokens: 4096,
+        temperature: 0.3,
+      })
+
+      const choice = response.choices[0]
+      const content = choice?.message?.content || ''
+      const usage = response.usage
+
+      if (usage) {
+        totalInputTokens += usage.prompt_tokens || 0
+        totalOutputTokens += usage.completion_tokens || 0
+        const turnCost =
+          (usage.prompt_tokens || 0) * PRICE_PER_INPUT_TOKEN +
+          (usage.completion_tokens || 0) * PRICE_PER_OUTPUT_TOKEN
+        totalCost += turnCost
+      }
+
+      await addLog('text', content)
+
+      resultText = content
+      messages.push({ role: 'assistant', content })
+
+      // 单轮就足够了 — DeepSeek 没有工具调用，一次对话即完成
+      // 如果需要后续追问可在此扩展
+      break
     }
 
-    // 最终刷新日志
     await flushLogs()
 
     // 记录成本
-    if (totalCost > 0) {
-      costTracker.addEntry({
-        taskId,
-        workerId,
-        goalId,
-        model: workerType.model,
-        inputTokens: totalInputTokens,
-        outputTokens: totalOutputTokens,
-        costUsd: totalCost,
-      })
-    }
+    costTracker.addEntry({
+      taskId,
+      workerId,
+      goalId,
+      model: MODELS.chat,
+      inputTokens: totalInputTokens,
+      outputTokens: totalOutputTokens,
+      costUsd: totalCost,
+    })
 
     // 更新任务完成状态
     await Promise.all([
@@ -143,16 +148,17 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
         .eq('id', taskId),
       supabase
         .from('workers')
-        .update({
-          status: 'idle',
-          current_task_id: null,
-          total_cost_usd: totalCost, // 将通过 SQL 累加
-          total_tasks_completed: 1, // 将通过 SQL 累加
-        })
+        .update({ status: 'idle', current_task_id: null })
         .eq('id', workerId),
     ])
 
-    await addLog('system', `任务完成，成本: $${totalCost.toFixed(4)}`)
+    // 确保 worker 回到空闲
+    await supabase
+      .from('workers')
+      .update({ status: 'idle', current_task_id: null })
+      .eq('id', workerId)
+
+    await addLog('system', `任务完成，成本: $${totalCost.toFixed(6)}, tokens: ${totalInputTokens}+${totalOutputTokens}`)
     await flushLogs()
 
     return {
@@ -168,16 +174,9 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
     await addLog('error', `任务执行失败: ${errorMessage}`)
     await flushLogs()
 
-    // 更新失败状态
     await Promise.all([
-      supabase
-        .from('tasks')
-        .update({ status: 'failed', error_message: errorMessage })
-        .eq('id', taskId),
-      supabase
-        .from('workers')
-        .update({ status: 'idle', current_task_id: null })
-        .eq('id', workerId),
+      supabase.from('tasks').update({ status: 'failed', error_message: errorMessage }).eq('id', taskId),
+      supabase.from('workers').update({ status: 'idle', current_task_id: null }).eq('id', workerId),
     ])
 
     return {

@@ -2,14 +2,13 @@
 -- 数字员工工作系统 - 初始数据库 Schema
 -- ============================================
 
--- 启用必要扩展
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- 使用 gen_random_uuid() (Supabase 内置，无需额外扩展)
 
 -- ============================================
 -- 1. worker_types - 员工类型模板
 -- ============================================
 CREATE TABLE worker_types (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT,
   avatar TEXT,  -- emoji 或图标标识
@@ -31,7 +30,7 @@ CREATE TABLE worker_types (
 -- 2. goals - 用户目标
 -- ============================================
 CREATE TABLE goals (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   original_input TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'decomposing', 'ready', 'running', 'paused', 'completed', 'failed', 'cancelled')),
@@ -48,7 +47,7 @@ CREATE TABLE goals (
 -- 3. tasks - 任务 (支持两层)
 -- ============================================
 CREATE TABLE tasks (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   goal_id UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
   parent_task_id UUID REFERENCES tasks(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
@@ -74,7 +73,7 @@ CREATE TABLE tasks (
 -- 4. workers - 员工实例
 -- ============================================
 CREATE TABLE workers (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   worker_type_id UUID NOT NULL REFERENCES worker_types(id),
   name TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'idle'
@@ -97,7 +96,7 @@ ALTER TABLE tasks ADD CONSTRAINT fk_tasks_worker
 -- 5. task_logs - 实时日志
 -- ============================================
 CREATE TABLE task_logs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   worker_id UUID REFERENCES workers(id),
   log_type TEXT NOT NULL DEFAULT 'text'
@@ -111,7 +110,7 @@ CREATE TABLE task_logs (
 -- 6. cost_records - 成本明细
 -- ============================================
 CREATE TABLE cost_records (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   task_id UUID REFERENCES tasks(id) ON DELETE CASCADE,
   worker_id UUID REFERENCES workers(id),
   goal_id UUID REFERENCES goals(id) ON DELETE CASCADE,
@@ -126,7 +125,7 @@ CREATE TABLE cost_records (
 -- 7. cost_alerts - 成本预警
 -- ============================================
 CREATE TABLE cost_alerts (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   scope TEXT NOT NULL
     CHECK (scope IN ('task', 'worker', 'goal', 'global')),
   scope_id UUID,  -- 关联的具体 ID (null 则为 global)
@@ -142,7 +141,7 @@ CREATE TABLE cost_alerts (
 -- 8. reports - 经营报告
 -- ============================================
 CREATE TABLE reports (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   report_type TEXT NOT NULL DEFAULT 'daily'
     CHECK (report_type IN ('daily', 'weekly', 'monthly', 'custom')),
   title TEXT NOT NULL,
@@ -157,7 +156,7 @@ CREATE TABLE reports (
 -- 9. artifacts - 中间产物
 -- ============================================
 CREATE TABLE artifacts (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   artifact_type TEXT NOT NULL DEFAULT 'text'
     CHECK (artifact_type IN ('text', 'code', 'file', 'image', 'data')),

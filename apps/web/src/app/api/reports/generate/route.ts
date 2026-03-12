@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminSupabase } from '@/lib/supabase/server'
-import Anthropic from '@anthropic-ai/sdk'
-
-const client = new Anthropic()
+import llm, { MODELS } from '@/lib/llm/client'
 
 // POST /api/reports/generate — 生成经营简报
 export async function POST(request: NextRequest) {
@@ -87,14 +85,13 @@ ${workers.map((w) => `- ${w.name}: 完成 ${w.total_tasks_completed} 个任务, 
 4. 成本分析
 5. 问题与建议`
 
-    const response = await client.messages.create({
-      model: 'claude-haiku-4-5',
+    const response = await llm.chat.completions.create({
+      model: MODELS.chat,
       max_tokens: 2048,
       messages: [{ role: 'user', content: reportPrompt }],
     })
 
-    const textBlock = response.content.find((b) => b.type === 'text')
-    const contentMd = textBlock?.type === 'text' ? textBlock.text : '报告生成失败'
+    const contentMd = response.choices[0]?.message?.content || '报告生成失败'
 
     const title = `数字员工系统${typeLabels[reportType]} - ${now.toLocaleDateString('zh-CN')}`
 

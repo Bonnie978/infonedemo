@@ -9,15 +9,26 @@ export async function GET(
   const { id } = await params
   const supabase = createAdminSupabase()
 
-  const { data: task } = await supabase
+  const { data: task, error } = await supabase
     .from('tasks')
-    .select('*, worker_type:worker_types(*), worker:workers(*)')
+    .select('*')
     .eq('id', id)
     .single()
 
-  if (!task) {
+  if (error || !task) {
     return NextResponse.json({ error: '任务不存在' }, { status: 404 })
   }
 
-  return NextResponse.json({ task })
+  // 分别查询关联数据
+  let workerType = null
+  if (task.worker_type_id) {
+    const { data } = await supabase
+      .from('worker_types')
+      .select('*')
+      .eq('id', task.worker_type_id)
+      .single()
+    workerType = data
+  }
+
+  return NextResponse.json({ task: { ...task, worker_type: workerType } })
 }

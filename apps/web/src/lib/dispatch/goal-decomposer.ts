@@ -1,8 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk'
+import client, { MODELS } from '@/lib/llm/client'
 import { createAdminSupabase } from '@/lib/supabase/server'
 import type { TaskTreeNode, WorkerType } from '@/types/database'
-
-const client = new Anthropic()
 
 export async function decomposeGoal(goalId: string, input: string) {
   const supabase = createAdminSupabase()
@@ -44,21 +42,23 @@ ${workerTypeList}
 4. 优先并行，仅在有数据依赖时才串行
 5. 只输出 JSON，不要其他文本`
 
-  const response = await client.messages.create({
-    model: 'claude-sonnet-4-6',
+  const response = await client.chat.completions.create({
+    model: MODELS.chat,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `目标: ${input}` },
+    ],
     max_tokens: 4096,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: `目标: ${input}` }],
+    temperature: 0.3,
   })
 
-  // 解析响应
-  const textBlock = response.content.find((b) => b.type === 'text')
-  if (!textBlock || textBlock.type !== 'text') {
+  const text = response.choices[0]?.message?.content
+  if (!text) {
     throw new Error('大管家未返回有效响应')
   }
 
   // 提取 JSON
-  const jsonMatch = textBlock.text.match(/\{[\s\S]*\}/)
+  const jsonMatch = text.match(/\{[\s\S]*\}/)
   if (!jsonMatch) {
     throw new Error('无法解析任务分解结果')
   }
@@ -88,7 +88,7 @@ ${workerTypeList}
         description: node.description,
         worker_type_id: matchedType?.id || null,
         priority: node.priority,
-        dependencies: [],  // 稍后填充
+        dependencies: [],
         status: 'pending',
       })
       .select('*')
