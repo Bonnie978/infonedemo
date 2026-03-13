@@ -1,54 +1,33 @@
 "use client"
 
-import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { useEffect, useState, useCallback } from 'react'
 import type { Task } from '@/types/database'
 
 export function useRealtimeTasks(goalId: string) {
   const [tasks, setTasks] = useState<Task[]>([])
 
-  useEffect(() => {
-    const supabase = createClient()
-
-    // 初始加载
-    supabase
-      .from('tasks')
-      .select('*, worker_type:worker_types(*)')
-      .eq('goal_id', goalId)
-      .order('priority', { ascending: true })
-      .then(({ data }) => {
-        if (data) setTasks(data as Task[])
-      })
-
-    // 实时订阅
-    const channel = supabase
-      .channel(`tasks-${goalId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tasks',
-          filter: `goal_id=eq.${goalId}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            setTasks((prev) => [...prev, payload.new as Task])
-          } else if (payload.eventType === 'UPDATE') {
-            setTasks((prev) =>
-              prev.map((t) => (t.id === payload.new.id ? { ...t, ...payload.new } : t))
-            )
-          } else if (payload.eventType === 'DELETE') {
-            setTasks((prev) => prev.filter((t) => t.id !== payload.old.id))
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
+  const poll = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/goals/${goalId}`)
+      if (res.ok) {
+        const data = await res.json()
+        if (data.tasks) setTasks(data.tasks as Task[])
+      }
+    } catch { /* ignore */ }
   }, [goalId])
+
+  useEffect(() => {
+    let active = true
+
+    const run = async () => {
+      if (active) await poll()
+    }
+
+    run()
+    const timer = setInterval(run, 3000)
+
+    return () => { active = false; clearInterval(timer) }
+  }, [poll])
 
   return tasks
 }

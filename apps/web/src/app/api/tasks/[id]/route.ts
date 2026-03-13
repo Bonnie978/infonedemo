@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { queryOne, parseJsonFields } from '@/lib/db'
 
 // GET /api/tasks/[id] — 获取任务详情
 export async function GET(
@@ -7,28 +7,18 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const supabase = createAdminSupabase()
 
-  const { data: task, error } = await supabase
-    .from('tasks')
-    .select('*')
-    .eq('id', id)
-    .single()
+  const task = await queryOne('SELECT * FROM tasks WHERE id = ?', [id])
 
-  if (error || !task) {
+  if (!task) {
     return NextResponse.json({ error: '任务不存在' }, { status: 404 })
   }
 
-  // 分别查询关联数据
   let workerType = null
   if (task.worker_type_id) {
-    const { data } = await supabase
-      .from('worker_types')
-      .select('*')
-      .eq('id', task.worker_type_id)
-      .single()
-    workerType = data
+    workerType = await queryOne('SELECT * FROM worker_types WHERE id = ?', [task.worker_type_id])
+    if (workerType) workerType = parseJsonFields(workerType)
   }
 
-  return NextResponse.json({ task: { ...task, worker_type: workerType } })
+  return NextResponse.json({ task: { ...parseJsonFields(task), worker_type: workerType } })
 }

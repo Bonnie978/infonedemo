@@ -1,0 +1,153 @@
+# =============================================================
+# Infone Colony — docker-compose
+#
+# Ports:
+#   21000  Queen (Next.js dashboard)
+#   21001  MySQL
+#   21002  worker-assistant
+#   21003  worker-researcher
+#   21004  worker-writer
+#
+# Usage:
+#   docker compose up -d
+#   open http://localhost:21000
+# =============================================================
+
+x-shared: &shared
+  build:
+    context: .
+    dockerfile: Dockerfile
+  volumes:
+    - ./config.json:/app/config.json:ro
+  networks:
+    - colony
+  restart: unless-stopped
+
+services:
+  # ─────────────── MySQL ───────────────
+  mysql:
+    image: mysql:8.0
+    container_name: infone-mysql
+    ports:
+      - "21001:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: infone
+      MYSQL_DATABASE: infone
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - colony
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "infone", "-pinfone"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  # ─────────────── Queen ───────────────
+  queen:
+    <<: *shared
+    container_name: infone-queen
+    ports:
+      - "21000:21000"
+    environment:
+      AGENT_ROLE: queen
+      PORT: "21000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+      NODE_ENV: production
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # ─────────────── Worker: 通用助手 ───────────────
+  worker-assistant:
+    <<: *shared
+    container_name: infone-worker-assistant
+    ports:
+      - "21002:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: worker-assistant
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # ─────────────── Worker: 研究员 ───────────────
+  worker-researcher:
+    <<: *shared
+    container_name: infone-worker-researcher
+    ports:
+      - "21003:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: worker-researcher
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # ─────────────── Worker: 文档写手 ───────────────
+  worker-writer:
+    <<: *shared
+    container_name: infone-worker-writer
+    ports:
+      - "21004:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: worker-writer
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  mysql_data:
+
+networks:
+  colony:
+    driver: bridge
+    name: infone_colony

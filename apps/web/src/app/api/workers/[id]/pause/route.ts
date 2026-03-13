@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getAgentManager } from '@/lib/agent/agent-manager'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { queryOne, updateRow } from '@/lib/db'
 
 // POST /api/workers/[id]/pause — 暂停员工（中断当前任务）
 export async function POST(
@@ -8,14 +8,11 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: workerId } = await params
-  const supabase = createAdminSupabase()
 
-  // 查询当前任务
-  const { data: worker } = await supabase
-    .from('workers')
-    .select('current_task_id')
-    .eq('id', workerId)
-    .single()
+  const worker = await queryOne<{ current_task_id: string | null }>(
+    'SELECT current_task_id FROM workers WHERE id = ?',
+    [workerId]
+  )
 
   if (!worker?.current_task_id) {
     return NextResponse.json({ error: '员工当前没有运行中的任务' }, { status: 404 })
@@ -24,10 +21,7 @@ export async function POST(
   const manager = getAgentManager()
   await manager.stopAgent(worker.current_task_id)
 
-  await supabase
-    .from('workers')
-    .update({ status: 'paused', current_task_id: null })
-    .eq('id', workerId)
+  await updateRow('workers', workerId, { status: 'paused', current_task_id: null })
 
   return NextResponse.json({ success: true })
 }

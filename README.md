@@ -1,246 +1,318 @@
-# Infone - AI 数字员工团队管理平台
+# Infone — AIP-Powered Agent Colony
 
-自然语言驱动的 AI 数字员工系统。用户输入目标，系统自动分解任务、匹配员工、并行执行、实时追踪成本，全程可视化。
+自然语言驱动的 AI Agent 协作平台。基于 **AIP (Agent Interaction Protocol)** 通信协议和 **Ants** 多 Agent 容器化架构设计，实现 Queen 调度 + Worker 并行执行 + 治理审批 + 全链路可观测。
+
+## 架构概览
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  Infone (Next.js 16)                                            │
+│                                                                 │
+│  ┌──────────────┐   AIP消息    ┌──────────────────────┐         │
+│  │  用户输入     │ ──────────→ │  Queen (蚁后)         │         │
+│  │  POST /api/   │             │  · 目标分解           │         │
+│  │  instruction  │             │  · DAG 拓扑调度       │         │
+│  └──────────────┘             │  · 治理审批检查       │         │
+│                                └──────┬───────────────┘         │
+│                         AIP assign_task│                        │
+│                  ┌──────────────┬──────┴──────────┐             │
+│                  ▼              ▼                  ▼             │
+│           ┌───────────┐  ┌───────────┐     ┌───────────┐       │
+│           │ Worker     │  │ Worker     │     │ Worker     │     │
+│           │ 通用助手   │  │ 研究员     │     │ 文档写手   │     │
+│           │ DeepSeek   │  │ Claude Code│     │ Claude Code│     │
+│           │ POST /aip  │  │ POST /aip  │     │ POST /aip  │     │
+│           │ GET /status│  │ GET /status│     │ GET /status│     │
+│           └──────┬────┘  └──────┬────┘     └──────┬────┘       │
+│                  │              │                  │             │
+│                  └──────────────┴──────────────────┘             │
+│                         AIP report_result                       │
+│                                │                                │
+│                  ┌─────────────▼─────────────┐                  │
+│                  │  Dashboard UI              │                  │
+│                  │  · Colony 拓扑              │                  │
+│                  │  · 任务审批/监控            │                  │
+│                  │  · 成本分析                 │                  │
+│                  │  · 经营报告                 │                  │
+│                  └───────────────────────────┘                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+## 核心理念（来自 AIP + Ants）
+
+| 概念 | 来源 | 在 Infone 中的实现 |
+|------|------|-------------------|
+| **AIP 消息信封** | [AIP Protocol](https://github.com/phanhom/aip) | `lib/aip/types.ts` — 标准化 message_id, from, to, action, trace_id |
+| **Agent Card 发现** | AIP GET /v1/status | `GET /api/status?scope=colony` — 每个 Agent 自描述 skills、engine、status |
+| **Queen 调度** | [Ants](https://github.com/phanhom/ants) Queen 容器 | `lib/queen/queen.ts` — 接收指令、分解目标、分配任务 |
+| **Worker 自治** | Ants Worker 容器 | `lib/worker/worker-runtime.ts` — 每个 Worker 独立处理 AIP 消息 |
+| **AIP Router** | Ants container-to-container | `lib/aip/router.ts` — 本地路由 + 远程 HTTP 双模式 |
+| **治理层** | AIP governance | authority_weight, requires_approval, constraints |
+| **Trace 可观测性** | AIP/Ants trace_id | `lib/aip/trace.ts` — trace_id 贯穿全链路 |
+| **配置驱动拓扑** | Ants configs/agents/*.yaml | `configs/agents/index.ts` — 添加/删除 Agent 仅需改配置 |
+| **SSE 流式** | AIP SSE-by-default | `POST /api/aip` Accept: text/event-stream |
 
 ## 技术栈
 
 | 层 | 技术 | 说明 |
 |---|------|------|
 | 框架 | Next.js 16 (App Router) + React 19 | Turborepo 单体仓库 |
-| 数据库 | Supabase (PostgreSQL) | 10 张核心表 |
-| LLM | DeepSeek API + Claude Agent SDK | OpenAI 兼容接口，双引擎切换 |
+| 协议 | AIP v1.0 | Agent 通信标准 |
+| 架构 | Ants (Queen + Workers) | 多 Agent 协作 |
+| 数据库 | MySQL 8.0 (Docker) | 12 张核心表，自动建库建表 |
+| LLM | DeepSeek API + Claude Agent SDK | 双引擎切换 |
 | UI | shadcn/ui (Base UI) + Tailwind CSS 4 | 20+ 基础组件 |
-| 图表 | Recharts | 成本趋势、模型分布可视化 |
-| 包管理 | pnpm 9 + Turborepo | apps/web + packages/shared |
+| 图表 | Recharts | 成本趋势可视化 |
+| 包管理 | pnpm 9 + Turborepo | apps/web |
 
-## 架构概览
+## 功能模块
 
-```
-用户输入目标
-    |
-    v
-[目标分解引擎] ── DeepSeek 分析 ──> 生成任务树 (2-6 个子任务)
-    |
-    v
-[任务调度器] ── 拓扑排序 ──> 分层：同层并行，跨层串行
-    |
-    v
-[员工匹配器] ── 按 worker_type 匹配 ──> 复用空闲实例 / 创建新实例
-    |
-    v
-[代理执行器] ── DeepSeek 或 Claude Code ──> 流式日志 + 成本计量
-    |
-    v
-[工作台 UI] ── SSE 实时推送 ──> 日志面板 + 浏览器 + MD 编辑器
-```
+### 1. Queen 调度台 (`/dispatch`)
+- 自然语言目标输入
+- Queen 自动分解为 2-6 个子任务 (DAG)
+- 治理审批：高风险/高成本任务需要人工批准
+- 确认后通过 AIP 协议分配给 Worker 并行执行
+- 历史目标列表 + 点击进入详细 Trace
 
-## 已实现功能
+### 1.1 目标详情 (`/dispatch/[id]`)
+- 完整 Trace 时间线 (AIP 消息 + trace events + 系统日志)
+- 任务列表 — 点击任何任务展开 Trace Drawer
+- 统计卡片：成本、tokens、事件数、任务进度
 
-### 1. 大管家调度台 (`/dispatch`)
+### 1.2 Trace Observatory (`/trace`)
+- 全局 Trace 列表 — 所有带 trace_id 的目标
+- 状态筛选 (全部 / 执行中 / 已完成 / 失败)
+- 每行显示：任务进度条、成本、token 消耗、相对时间
+- 点击任意行 → 跳转到目标详情页
 
-自然语言目标输入，调用 DeepSeek 自动分解为结构化任务树。
+### 2. Worker 工作台 (`/workspace`)
+- 全屏 Dialog 实时监控
+- SSE 日志流 (7 种日志类型)
+- 浏览器面板 + Markdown 编辑器
+- 支持 `input_required` 状态下的人机交互
 
-- 输入任意目标文本，AI 分析后生成 2-6 个子任务
-- 自动识别任务间依赖关系，构建 DAG
-- 根据任务描述匹配最合适的员工类型
-- 任务树可视化预览，确认后一键执行
+### 3. Colony 拓扑 (`/colony`)
+- Queen + Workers 拓扑可视化
+- AIP Agent Card 展示 (skills, engine, model, status)
+- 实时容量/负载监控
+- 等效于 Ants 的 `GET /status?scope=colony`
 
-**核心实现**：`lib/dispatch/goal-decomposer.ts` 通过 Prompt Engineering 让 LLM 输出结构化 JSON，`execution-engine.ts` 基于拓扑排序实现分层并行调度。
-
-### 2. 任务管理台 (`/tasks`)
-
-全局任务监控看板，5 秒轮询自动刷新。
-
-- 按目标分组展示所有任务，支持状态过滤（全部 / 进行中 / 完成 / 失败）
-- 目标卡片显示进度条和任务统计
-- 点击任务打开全屏工作台 Dialog
-- 支持运行中任务的实时中断
-
-### 3. 工作台 (`/workspace`)
-
-全屏 Dialog 工作台，左右分栏布局：
-
-```
-+---------------------------+----------------------------+
-|                           |  [浏览器]  [文档]          |
-|   行动日志                |                            |
-|   (实时 SSE 流)           |   iframe / MD 编辑器       |
-|                           |                            |
-|   > 任务开始...           |                            |
-|   > 思考中...             |                            |
-|   > 打开页面 (可点击)     |                            |
-|   > 完成                  |                            |
-+---------------------------+----------------------------+
-```
-
-- **左侧**：实时日志流，支持 7 种日志类型（text / tool_start / tool_end / thinking / artifact / error / system）
-- **右侧**：工具面板，Tab 切换浏览器和文档
-  - **浏览器面板**：iframe 内嵌，URL 栏 + 刷新 + 加载状态
-  - **文档面板**：`@uiw/react-md-editor`，执行中只读预览，完成后可编辑
-- Agent 响应中的 URL 和 Markdown 自动产生 artifact 日志，驱动工具面板实时切换
-
-### 4. 员工市场 (`/market`)
-
-员工模板的全生命周期管理。
-
-- **市场广场**：浏览内置 + 社区模板，搜索、分类筛选、一键克隆
-- **我的员工**：自建模板列表，支持编辑 / 归档 / 删除
-- **Skill 库**：可复用技能模块，支持自定义创建
-- **创建向导** (`/market/create`)：6 步引导式创建
-  1. 基本信息（名称 / 头像 / 分类 / 描述）
-  2. 引擎选择（DeepSeek / Claude Code）+ 模型配置
-  3. MCP Server 配置
-  4. 技能选择（从 Skill 库勾选）
-  5. Prompt 编辑（系统提示 / 风格人设 / 约束规则 / 工作指南）
-  6. 测试执行（输入测试指令，实时验证）
-- **版本管理**：每次更新自动递增版本号，保存历史快照
-
-### 5. 成本控制台 (`/cost`)
-
-精确到单次 LLM 调用的成本追踪。
-
-- 总成本 / 总 Token 数概览卡片
-- 按模型成本分布柱状图
-- 按员工成本排行榜
+### 4. 成本控制台 (`/cost`)
+- 精确到单次 LLM 调用的成本追踪
+- 按模型/Worker 成本分布图
 - 日成本趋势折线图
-- 成本告警：支持 task / worker / goal / global 四级作用域，warn / pause / terminate 三种动作
+- AIP constraints 预算控制
 
-**计费模型**：
+### 5. 经营汇报 (`/report`)
+- AI 自动生成日报/周报/月报
+- 结构化 Markdown 渲染
 
-| 引擎 | 输入 | 输出 |
+## AIP API 端点
+
+| 方法 | 路由 | 说明 | 对应 AIP/Ants |
+|------|------|------|-------------|
+| POST | `/api/aip` | AIP 消息端点 (JSON/SSE) | POST /v1/aip |
+| GET | `/api/status` | Colony 状态与 Agent 发现 | GET /v1/status |
+| POST | `/api/instruction` | 用户指令入口 | POST /instruction |
+| POST | `/api/workers/[id]/aip` | Worker AIP 端点 | Worker POST /aip |
+| GET | `/api/workers/[id]/status` | Worker Agent Card | Worker GET /status |
+| POST | `/api/tasks/[id]/approve` | 治理审批 | AIP governance |
+
+### Trace API
+
+| 方法 | 路由 | 说明 |
 |------|------|------|
-| DeepSeek (deepseek-chat) | $0.27/1M tokens | $1.10/1M tokens |
-| Claude Sonnet | $3.0/1M tokens | $15.0/1M tokens |
+| GET | `/api/traces` | 全局 Trace 列表 (带任务统计) |
+| GET | `/api/goals/[id]/trace` | 目标完整 Trace (timeline + 统计) |
+| GET | `/api/tasks/[id]/trace` | 单任务 Trace (logs + AIP messages) |
 
-### 6. 经营汇报 (`/report`)
+### 兼容 API
 
-AI 自动生成结构化经营简报。
-
-- 支持日报（24h）/ 周报（7 天）/ 月报（30 天）
-- 报告内容：概述总结、核心指标表、目标完成情况、成本分析、问题与建议
-- Markdown 渲染，支持历史报告回顾
+| 方法 | 路由 | 说明 |
+|------|------|------|
+| POST | `/api/goals` | 创建目标 + Queen 分解 |
+| GET | `/api/goals` | 目标列表 |
+| POST | `/api/goals/[id]/execute` | Queen 启动执行 |
+| GET | `/api/tasks/[id]` | 任务详情 |
+| GET | `/api/tasks/[id]/stream` | SSE 日志流 |
+| POST | `/api/tasks/[id]/stop` | 中断任务 |
+| GET | `/api/workers` | Worker 列表 |
+| GET | `/api/cost/summary` | 成本汇总 |
+| POST | `/api/reports/generate` | 生成报告 |
 
 ## 项目结构
 
 ```
 infonedemo/
+├── config.json                   # 唯一配置文件
 ├── apps/web/
 │   ├── src/
 │   │   ├── app/
 │   │   │   ├── (dashboard)/
-│   │   │   │   ├── dispatch/        # 调度台
-│   │   │   │   ├── tasks/           # 任务管理
-│   │   │   │   ├── workspace/       # 工作台
-│   │   │   │   ├── market/          # 员工市场
-│   │   │   │   ├── cost/            # 成本控制
-│   │   │   │   └── report/          # 经营汇报
+│   │   │   │   ├── dispatch/          # Queen 调度台
+│   │   │   │   ├── workspace/         # Worker 工作台
+│   │   │   │   ├── colony/            # Colony 拓扑 (NEW)
+│   │   │   │   ├── cost/              # 成本控制
+│   │   │   │   └── report/            # 经营汇报
 │   │   │   └── api/
-│   │   │       ├── goals/           # 目标 CRUD + 执行
-│   │   │       ├── tasks/           # 任务详情 + 日志流
-│   │   │       ├── workers/         # 员工管理
-│   │   │       ├── templates/       # 模板 CRUD + 克隆 + 版本
-│   │   │       ├── skills/          # 技能库
-│   │   │       ├── cost/            # 成本统计
-│   │   │       └── reports/         # 报告生成
+│   │   │       ├── aip/               # AIP 消息端点 (NEW)
+│   │   │       ├── status/            # Colony 状态端点 (NEW)
+│   │   │       ├── instruction/       # 用户指令端点 (NEW)
+│   │   │       ├── goals/             # 目标 (使用 Queen)
+│   │   │       ├── tasks/             # 任务 + 审批 (NEW)
+│   │   │       ├── workers/           # Worker + AIP/status (NEW)
+│   │   │       ├── cost/
+│   │   │       └── reports/
 │   │   ├── components/
-│   │   │   ├── ui/                  # shadcn/ui 基础组件 (20+)
-│   │   │   ├── workspace/           # 工作台组件
-│   │   │   ├── tasks/               # 任务管理组件
-│   │   │   ├── dispatch/            # 调度组件
-│   │   │   ├── market/              # 市场组件
-│   │   │   ├── cost/                # 成本图表
-│   │   │   └── report/              # 报告组件
+│   │   │   ├── ui/                    # shadcn/ui
+│   │   │   ├── dispatch/             # Queen 调度组件
+│   │   │   ├── workspace/            # 工作台组件
+│   │   │   ├── cost/                 # 成本图表
+│   │   │   ├── report/               # 报告组件
+│   │   │   ├── colony-status-badge   # Colony 状态徽章 (NEW)
+│   │   │   └── sidebar               # 导航栏 (AIP 风格)
+│   │   ├── configs/
+│   │   │   └── agents/               # Agent 拓扑配置 (NEW)
 │   │   ├── lib/
-│   │   │   ├── agent/               # 代理执行引擎
-│   │   │   │   ├── agent-runner.ts      # 路由层 (DeepSeek / Claude)
-│   │   │   │   ├── claude-code-runner.ts # Claude Agent SDK 执行器
-│   │   │   │   ├── agent-manager.ts     # 并发管理 (最大 5 个)
-│   │   │   │   └── cost-tracker.ts      # 成本追踪 (500ms 批量写入)
-│   │   │   ├── dispatch/            # 目标分解 + 调度
-│   │   │   │   ├── goal-decomposer.ts   # LLM 任务分解
-│   │   │   │   ├── execution-engine.ts  # 拓扑排序 + 分层并行
-│   │   │   │   └── task-matcher.ts      # 员工匹配
-│   │   │   ├── llm/client.ts        # DeepSeek API 客户端
-│   │   │   └── supabase/            # Supabase 客户端
-│   │   └── types/database.ts        # 全局类型定义
-│   └── supabase/migrations/         # 数据库 DDL
-└── packages/shared/                  # 共享库 (可扩展)
+│   │   │   ├── aip/                  # AIP 协议层 (NEW)
+│   │   │   │   ├── types.ts              # 消息信封、Agent Card、治理
+│   │   │   │   ├── message.ts            # 消息构建器
+│   │   │   │   ├── router.ts             # AIP 路由 (本地+远程)
+│   │   │   │   ├── trace.ts              # 链路追踪
+│   │   │   │   └── bootstrap.ts          # 启动注册
+│   │   │   ├── queen/                # Queen 模块 (NEW)
+│   │   │   │   ├── queen.ts              # Queen 编排器
+│   │   │   │   ├── decomposer.ts         # 目标分解
+│   │   │   │   └── scheduler.ts          # DAG 调度器
+│   │   │   ├── worker/               # Worker 模块 (NEW)
+│   │   │   │   ├── worker-runtime.ts     # Worker AIP 运行时
+│   │   │   │   └── registry.ts           # Worker 注册与发现
+│   │   │   ├── config.ts             # 统一配置加载器 (NEW)
+│   │   │   ├── agent/                # 底层执行引擎
+│   │   │   ├── llm/                  # LLM 客户端
+│   │   │   └── db.ts                 # MySQL 连接池 + 查询助手
+│   │   └── types/database.ts         # 类型 (含 AIP 扩展)
+│   │   │   └── schema.ts              # 自动建表 (CREATE IF NOT EXISTS)
+└── pnpm-workspace.yaml
 ```
 
 ## 数据库设计
 
-10 张核心表：
+MySQL 8.0，12 张核心表，启动时自动建库建表（无需手动执行 migration）：
 
-| 表 | 说明 | 关键字段 |
-|---|------|---------|
-| `goals` | 用户目标 | original_input, status, task_tree, total_cost_usd |
-| `tasks` | 子任务 | goal_id, status, worker_id, dependencies[], cost_usd |
-| `workers` | 员工实例 | worker_type_id, status, current_task_id |
-| `worker_types` | 员工模板 | engine, model, system_prompt, soul_md, skills[] |
-| `task_logs` | 实时日志 | task_id, log_type, content, metadata (JSONB) |
-| `cost_records` | 成本明细 | model, input_tokens, output_tokens, cost_usd |
-| `cost_alerts` | 成本告警 | scope, threshold_usd, action |
-| `reports` | 经营报告 | report_type, content_md, metrics |
-| `template_versions` | 模板版本 | template_id, version, snapshot (JSONB) |
-| `skills` | 技能库 | name, content, trigger_conditions |
-
-## API 路由
-
-| 方法 | 路由 | 说明 |
-|------|------|------|
-| POST | `/api/goals` | 创建目标 + AI 分解任务 |
-| GET | `/api/goals` | 目标列表（含任务统计） |
-| GET | `/api/goals/[id]` | 目标详情 + 任务列表 |
-| POST | `/api/goals/[id]/execute` | 启动目标执行 |
-| GET | `/api/tasks/[id]` | 任务详情 |
-| GET | `/api/tasks/[id]/stream` | SSE 实时日志流 |
-| GET | `/api/tasks/[id]/logs` | 历史日志 |
-| POST | `/api/tasks/[id]/stop` | 中断任务 |
-| GET/POST | `/api/templates` | 模板 CRUD |
-| POST | `/api/templates/[id]/clone` | 克隆模板 |
-| GET | `/api/templates/[id]/versions` | 版本历史 |
-| GET/POST | `/api/skills` | 技能 CRUD |
-| GET | `/api/workers` | 员工列表 |
-| GET | `/api/cost/summary` | 成本汇总 |
-| POST | `/api/reports/generate` | 生成经营报告 |
+| 表 | 说明 |
+|---|------|
+| `goals` | 用户目标 (trace_id, authority_weight) |
+| `tasks` | 子任务 (AIP agent_id, approval, constraints) |
+| `workers` | Worker 实例 |
+| `worker_types` | Worker 模板 (Agent Card 字段) |
+| `task_logs` | 实时日志 |
+| `cost_records` | 成本明细 |
+| `cost_alerts` | 成本告警 |
+| `reports` | 经营报告 |
+| `artifacts` | 中间产物 |
+| `aip_messages` | AIP 协议消息日志 |
+| `trace_events` | 结构化链路追踪 |
+| `approval_records` | 治理审批记录 |
 
 ## 快速开始
 
 ```bash
 # 克隆仓库
-git clone https://github.com/Bonnie978/infonedemo.git
+git clone <repo-url>
 cd infonedemo
 
 # 安装依赖
 pnpm install
 
-# 配置环境变量
-cp apps/web/.env.example apps/web/.env.local
-# 填写 DEEPSEEK_API_KEY 和 Supabase 凭证
+# 编辑 config.json，填写 mysql / llm 凭证
 
 # 启动开发服务器
 pnpm dev
 
-# 访问 http://localhost:3000/dispatch
+# 访问 http://localhost:21000/dispatch
 ```
 
-### 环境变量
+### 配置 — `config.json`
+
+所有密钥和拓扑配置集中在一个 JSON 文件中，不再使用 `.env`：
+
+```jsonc
+{
+  "mysql": { "host": "127.0.0.1", "port": 21001, "user": "infone", "password": "infone", "database": "infone" },
+  "llm": {
+    "deepseek": { "api_key": "…", "base_url": "https://api.deepseek.com" },
+    "anthropic": { "api_key": "…" }
+  },
+  "ants": {
+    "max_concurrent_agents": 5,
+    "trace_log": true,
+    "docker_mode": false,
+    "worker_urls": { "worker-assistant": "http://worker-assistant:8000" },
+    "auto_spawn": false,
+    "image": "infone:latest",
+    "colony_network": "infone_colony",
+    "queen_url": "http://queen:21000"
+  }
+}
+```
+
+> 优先级: `process.env` override > `config.json` > 内置默认值。
+> 浏览器客户端仍通过 Next.js 内建的 `NEXT_PUBLIC_*` 环境变量注入（build time）。
+
+## Docker
+
+### Compose（完整 Colony）
 
 ```bash
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
+# 编辑 config.json 填写 keys
+docker compose build
+docker compose up -d
+open http://localhost:21000/colony
+```
 
-# DeepSeek
-DEEPSEEK_API_KEY=
-DEEPSEEK_BASE_URL=https://api.deepseek.com
+| Service | Port | 说明 |
+|---------|------|------|
+| mysql | 21001 | MySQL 8.0 数据库 |
+| queen | 21000 | Next.js dashboard + Queen 编排器 |
+| worker-assistant | 21002 | 通用助手 (DeepSeek) |
+| worker-researcher | 21003 | 研究员 (Claude) |
+| worker-writer | 21004 | 文档写手 (Claude) |
+
+### Auto-Spawn（Ants 模式）
+
+只启动 Queen，她会通过 Docker socket 自动生出所有 Worker：
+
+```bash
+docker build -t infone .
+# 在 config.json 中设置 ants.auto_spawn: true
+docker run -p 21000:21000 \
+  -v $(pwd)/config.json:/app/config.json:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  infone
+```
+
+Queen 读取 agent 配置，为每个 Worker 创建独立容器，通过 AIP 协议通信。
+
+### 单镜像双角色
+
+与 Ants 相同：一个镜像，角色由 `AGENT_ROLE` 决定。
+
+```bash
+# Queen
+docker run -e AGENT_ROLE=queen -p 21000:21000 infone
+
+# Worker (手动)
+docker run -e AGENT_ROLE=worker -e AGENT_ID=worker-researcher -e PORT=8000 infone
 ```
 
 ## 关键设计决策
 
-- **双引擎架构**：`agent-runner.ts` 根据 `workerType.engine` 分发，DeepSeek 走 OpenAI 兼容接口低成本执行，Claude Code 走 Agent SDK 支持工具调用
-- **拓扑排序调度**：任务按依赖关系构建 DAG，BFS 分层后同层 `Promise.all` 并行，跨层串行
-- **批量日志写入**：`CostTracker` 和 `flushLogs` 均采用 500ms 定时批量刷新，减少 DB 写入频率
-- **SSE 日志流**：`/api/tasks/[id]/stream` 轮询 task_logs 表推送增量日志，避免依赖 Supabase Realtime 的客户端直连限制
-- **Artifact 驱动工具面板**：复用 task_logs 的 artifact 类型 + metadata 字段传递 URL / Markdown，无需额外数据表
+- **单一配置源**：`config.json` 统一管理所有密钥和拓扑，告别 `.env` 散落
+- **AIP 协议层**：所有 Agent 通信经过标准化 AIP 消息信封，支持本地函数调用和远程 HTTP 双模式
+- **Queen-Worker 架构**：Queen 负责目标分解和任务调度，Worker 负责执行，职责分离
+- **配置驱动拓扑**：添加/删除 Agent 仅需修改 `configs/agents/index.ts`
+- **治理内建**：`authority_weight` + `requires_approval` + `constraints`，高风险任务需人工审批
+- **全链路 Trace**：`trace_id` 从目标创建到任务完成贯穿始终
+- **单镜像双角色**：一个 Docker 镜像，`AGENT_ROLE` 环境变量决定是 Queen 还是 Worker
+- **Auto-Spawn**：Queen 通过 Docker socket 自动创建 Worker 容器，与 Ants 完全一致

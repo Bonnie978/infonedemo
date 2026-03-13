@@ -1,24 +1,22 @@
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { query, queryOne, updateRow, queryTasksWithType } from '@/lib/db'
 import { getAgentManager } from '@/lib/agent/agent-manager'
 import { matchWorkerForTask } from './task-matcher'
+import { createLogger } from '@/lib/logger'
 import type { Task, WorkerType } from '@/types/database'
+
+const log = createLogger('Execution')
 
 /**
  * 执行引擎：按依赖关系拓扑排序，同层并行、跨层串行
  */
 export async function executeGoal(goalId: string) {
-  const supabase = createAdminSupabase()
   const agentManager = getAgentManager()
 
   // 更新目标状态
-  await supabase.from('goals').update({ status: 'running' }).eq('id', goalId)
+  await updateRow('goals', goalId, { status: 'running' })
 
   // 获取所有任务
-  const { data: tasks } = await supabase
-    .from('tasks')
-    .select('*, worker_type:worker_types(*)')
-    .eq('goal_id', goalId)
-    .order('priority', { ascending: true })
+  const tasks = await queryTasksWithType('t.goal_id = ?', [goalId])
 
   if (!tasks || tasks.length === 0) {
     throw new Error('没有可执行的任务')
@@ -54,51 +52,44 @@ export async function executeGoal(goalId: string) {
         // 等待完成 (通过轮询任务状态)
         await waitForTaskCompletion(task.id)
       } catch (error) {
-        console.error(`任务 ${task.id} 执行失败:`, error)
-        await supabase
-          .from('tasks')
-          .update({
-            status: 'failed',
-            error_message: error instanceof Error ? error.message : String(error),
-          })
-          .eq('id', task.id)
+        log.error(`Task ${task.id} failed`, { error: error instanceof Error ? error.message : String(error) })
+        await updateRow('tasks', task.id, {
+          status: 'failed',
+          error_message: error instanceof Error ? error.message : String(error),
+        })
       }
     })
 
     await Promise.all(promises)
 
     // 检查是否有失败的任务
-    const { data: failedTasks } = await supabase
-      .from('tasks')
-      .select('id')
-      .eq('goal_id', goalId)
-      .eq('status', 'failed')
+    const failedTasks = await query(
+      'SELECT id FROM tasks WHERE goal_id = ? AND status = ?',
+      [goalId, 'failed']
+    )
 
-    if (failedTasks && failedTasks.length > 0) {
-      console.warn(`目标 ${goalId} 有 ${failedTasks.length} 个任务失败`)
+    if (failedTasks.length > 0) {
+      log.warn(`Goal ${goalId} has ${failedTasks.length} failed tasks`)
     }
   }
 
   // 检查最终状态
-  const { data: allTasks } = await supabase
-    .from('tasks')
-    .select('status, cost_usd, input_tokens, output_tokens')
-    .eq('goal_id', goalId)
+  const allTasks = await query<{ status: string; cost_usd?: number; input_tokens?: number; output_tokens?: number }>(
+    'SELECT status, cost_usd, input_tokens, output_tokens FROM tasks WHERE goal_id = ?',
+    [goalId]
+  )
 
-  const allCompleted = allTasks?.every((t) => t.status === 'completed')
-  const totalCost = allTasks?.reduce((sum, t) => sum + (t.cost_usd || 0), 0) || 0
-  const totalInputTokens = allTasks?.reduce((sum, t) => sum + (t.input_tokens || 0), 0) || 0
-  const totalOutputTokens = allTasks?.reduce((sum, t) => sum + (t.output_tokens || 0), 0) || 0
+  const allCompleted = allTasks.every((t) => t.status === 'completed')
+  const totalCost = allTasks.reduce((sum, t) => sum + (t.cost_usd || 0), 0)
+  const totalInputTokens = allTasks.reduce((sum, t) => sum + (t.input_tokens || 0), 0)
+  const totalOutputTokens = allTasks.reduce((sum, t) => sum + (t.output_tokens || 0), 0)
 
-  await supabase
-    .from('goals')
-    .update({
-      status: allCompleted ? 'completed' : 'failed',
-      total_cost_usd: totalCost,
-      total_input_tokens: totalInputTokens,
-      total_output_tokens: totalOutputTokens,
-    })
-    .eq('id', goalId)
+  await updateRow('goals', goalId, {
+    status: allCompleted ? 'completed' : 'failed',
+    total_cost_usd: totalCost,
+    total_input_tokens: totalInputTokens,
+    total_output_tokens: totalOutputTokens,
+  })
 }
 
 /**
@@ -153,15 +144,13 @@ function topologicalSort(tasks: Task[]): Task[][] {
  * 轮询等待任务完成
  */
 async function waitForTaskCompletion(taskId: string, timeoutMs = 300000) {
-  const supabase = createAdminSupabase()
   const startTime = Date.now()
 
   while (Date.now() - startTime < timeoutMs) {
-    const { data: task } = await supabase
-      .from('tasks')
-      .select('status')
-      .eq('id', taskId)
-      .single()
+    const task = await queryOne<{ status: string }>(
+      'SELECT status FROM tasks WHERE id = ?',
+      [taskId]
+    )
 
     if (!task) break
 

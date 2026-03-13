@@ -1,46 +1,33 @@
 "use client"
 
-import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { useEffect, useState, useCallback } from 'react'
 import type { Worker } from '@/types/database'
 
 export function useRealtimeWorkers() {
   const [workers, setWorkers] = useState<Worker[]>([])
 
-  useEffect(() => {
-    const supabase = createClient()
-
-    // 初始加载
-    supabase
-      .from('workers')
-      .select('*, worker_type:worker_types(*)')
-      .order('created_at', { ascending: false })
-      .then(({ data }) => {
-        if (data) setWorkers(data as Worker[])
-      })
-
-    // 实时订阅
-    const channel = supabase
-      .channel('workers-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'workers' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            setWorkers((prev) => [payload.new as Worker, ...prev])
-          } else if (payload.eventType === 'UPDATE') {
-            setWorkers((prev) =>
-              prev.map((w) => (w.id === payload.new.id ? { ...w, ...payload.new } : w))
-            )
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
+  const poll = useCallback(async () => {
+    try {
+      const res = await fetch('/api/workers')
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data)) setWorkers(data as Worker[])
+      }
+    } catch { /* ignore */ }
   }, [])
+
+  useEffect(() => {
+    let active = true
+
+    const run = async () => {
+      if (active) await poll()
+    }
+
+    run()
+    const timer = setInterval(run, 3000)
+
+    return () => { active = false; clearInterval(timer) }
+  }, [poll])
 
   return workers
 }

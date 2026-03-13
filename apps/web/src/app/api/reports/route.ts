@@ -1,17 +1,14 @@
 import { NextResponse } from 'next/server'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { query, parseJsonFields } from '@/lib/db'
 
 // GET /api/reports — 获取报告列表
 export async function GET() {
   try {
-    const supabase = createAdminSupabase()
-    const { data: reports } = await supabase
-      .from('reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(20)
+    const reports = await query(
+      'SELECT * FROM reports ORDER BY created_at DESC LIMIT 20'
+    )
 
-    return NextResponse.json({ reports: reports || [] })
+    return NextResponse.json({ reports: reports.map(parseJsonFields) })
   } catch {
     return NextResponse.json({ error: '获取报告失败' }, { status: 500 })
   }

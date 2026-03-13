@@ -1,17 +1,15 @@
 import client, { MODELS } from '@/lib/llm/client'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { query, queryOne, insertRow, updateRow } from '@/lib/db'
 import type { TaskTreeNode, WorkerType } from '@/types/database'
 
 export async function decomposeGoal(goalId: string, input: string) {
-  const supabase = createAdminSupabase()
-
   // 更新目标状态
-  await supabase.from('goals').update({ status: 'decomposing' }).eq('id', goalId)
+  await updateRow('goals', goalId, { status: 'decomposing' })
 
   // 获取可用员工类型
-  const { data: workerTypes } = await supabase.from('worker_types').select('*')
+  const workerTypes = await query<WorkerType>('SELECT * FROM worker_types', [])
 
-  const workerTypeList = (workerTypes || [])
+  const workerTypeList = workerTypes
     .map((wt: WorkerType) => `- ${wt.name} (${wt.avatar}): ${wt.description}; 技能: ${wt.skills.join(', ')}`)
     .join('\n')
 
@@ -67,34 +65,28 @@ ${workerTypeList}
   const taskTree = parsed.tasks
 
   // 保存任务树快照到目标
-  await supabase
-    .from('goals')
-    .update({ status: 'ready', task_tree: taskTree })
-    .eq('id', goalId)
+  await updateRow('goals', goalId, { status: 'ready', task_tree: taskTree })
 
   // 创建任务记录
   const createdTasks: Record<string, unknown>[] = []
   for (const node of taskTree) {
     // 查找匹配的员工类型
-    const matchedType = (workerTypes || []).find(
+    const matchedType = workerTypes.find(
       (wt: WorkerType) => wt.name === node.worker_type
     )
 
-    const { data: task } = await supabase
-      .from('tasks')
-      .insert({
-        goal_id: goalId,
-        title: node.title,
-        description: node.description,
-        worker_type_id: matchedType?.id || null,
-        priority: node.priority,
-        dependencies: [],
-        status: 'pending',
-      })
-      .select('*')
-      .single()
+    const taskId = await insertRow('tasks', {
+      goal_id: goalId,
+      title: node.title,
+      description: node.description,
+      worker_type_id: matchedType?.id || null,
+      priority: node.priority,
+      dependencies: [],
+      status: 'pending',
+    })
 
-    createdTasks.push(task)
+    const task = await queryOne('SELECT * FROM tasks WHERE id = ?', [taskId])
+    createdTasks.push(task as Record<string, unknown>)
   }
 
   // 回填依赖关系 (索引 -> 实际 UUID)
@@ -106,11 +98,7 @@ ${workerTypeList}
         .filter(Boolean)
 
       if (depIds.length > 0) {
-        await supabase
-          .from('tasks')
-          .update({ dependencies: depIds })
-          .eq('id', createdTasks[i]!.id)
-
+        await updateRow('tasks', createdTasks[i]!.id as string, { dependencies: depIds })
         createdTasks[i]!.dependencies = depIds
       }
     }
@@ -119,7 +107,7 @@ ${workerTypeList}
   // 用 worker_type 信息丰富返回数据
   const enrichedTasks = createdTasks.map((task) => ({
     ...task,
-    worker_type: (workerTypes || []).find((wt: WorkerType) => wt.id === task?.worker_type_id) || null,
+    worker_type: workerTypes.find((wt: WorkerType) => wt.id === task?.worker_type_id) || null,
   }))
 
   return { taskTree, tasks: enrichedTasks }

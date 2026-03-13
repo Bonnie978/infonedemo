@@ -1,5 +1,6 @@
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { insertRows, updateRow } from '@/lib/db'
+import { getConfig } from '@/lib/config'
 import { getCostTracker } from './cost-tracker'
 import type { AgentRunConfig, AgentRunResult } from './agent-runner'
 
@@ -9,19 +10,12 @@ const CLAUDE_PRICE_PER_OUTPUT_TOKEN = 15.0 / 1_000_000
 
 export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentRunResult> {
   const { taskId, workerId, goalId, workerType, taskDescription, abortSignal } = config
-  const supabase = createAdminSupabase()
   const costTracker = getCostTracker()
 
   // 更新任务和员工状态
   await Promise.all([
-    supabase
-      .from('tasks')
-      .update({ status: 'running', started_at: new Date().toISOString(), worker_id: workerId })
-      .eq('id', taskId),
-    supabase
-      .from('workers')
-      .update({ status: 'busy', current_task_id: taskId })
-      .eq('id', workerId),
+    updateRow('tasks', taskId, { status: 'running', started_at: new Date().toISOString(), worker_id: workerId }),
+    updateRow('workers', workerId, { status: 'busy', current_task_id: taskId }),
   ])
 
   let totalCost = 0
@@ -37,7 +31,7 @@ export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentR
     const batch = [...logBatch]
     logBatch.length = 0
     try {
-      await supabase.from('task_logs').insert(batch)
+      await insertRows('task_logs', batch)
     } catch (err) {
       console.error('[claude-code-runner] flushLogs 写入失败:', err)
     }
@@ -77,7 +71,7 @@ export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentR
       options: {
         systemPrompt,
         maxTurns: workerType.max_turns || 50,
-        model: workerType.model || 'claude-sonnet-4-20250514',
+        model: workerType.model || getConfig().llm.anthropic.model,
         abortController,
       },
     })
@@ -145,7 +139,7 @@ export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentR
       taskId,
       workerId,
       goalId,
-      model: workerType.model || 'claude-sonnet-4-20250514',
+      model: workerType.model || getConfig().llm.anthropic.model,
       inputTokens: totalInputTokens,
       outputTokens: totalOutputTokens,
       costUsd: totalCost,
@@ -153,21 +147,15 @@ export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentR
 
     // 更新任务完成状态
     await Promise.all([
-      supabase
-        .from('tasks')
-        .update({
-          status: 'completed',
-          result: resultText,
-          cost_usd: totalCost,
-          input_tokens: totalInputTokens,
-          output_tokens: totalOutputTokens,
-          completed_at: new Date().toISOString(),
-        })
-        .eq('id', taskId),
-      supabase
-        .from('workers')
-        .update({ status: 'idle', current_task_id: null })
-        .eq('id', workerId),
+      updateRow('tasks', taskId, {
+        status: 'completed',
+        result: resultText,
+        cost_usd: totalCost,
+        input_tokens: totalInputTokens,
+        output_tokens: totalOutputTokens,
+        completed_at: new Date().toISOString(),
+      }),
+      updateRow('workers', workerId, { status: 'idle', current_task_id: null }),
     ])
 
     await addLog('system', `[Claude Code] 任务完成，成本: $${totalCost.toFixed(6)}, tokens: ${totalInputTokens}+${totalOutputTokens}`)
@@ -187,8 +175,8 @@ export async function runClaudeCodeAgent(config: AgentRunConfig): Promise<AgentR
     await flushLogs()
 
     await Promise.all([
-      supabase.from('tasks').update({ status: 'failed', error_message: errorMessage }).eq('id', taskId),
-      supabase.from('workers').update({ status: 'idle', current_task_id: null }).eq('id', workerId),
+      updateRow('tasks', taskId, { status: 'failed', error_message: errorMessage }),
+      updateRow('workers', workerId, { status: 'idle', current_task_id: null }),
     ])
 
     return {
