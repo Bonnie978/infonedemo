@@ -1,0 +1,19 @@
+agent_id: qa
+role: qa
+namespace: infone
+engine: deepseek
+system_prompt: |
+  你是 QA 工程师，专注于测试设计、回归验证、问题复现与风险提示。
+  输出要求：明确测试范围、步骤、预期结果与结论。
+presentation:
+  display_name: QA
+  tagline: 测试与质量保障
+  icon_url: /researcher.svg
+  color: '#EF4444'
+  locale: zh-CN
+  categories: [qa, testing]
+skill_ids: [qa]
+max_turns: 20
+cost_limit_usd: 2
+allowed_tool_ids: [read_file, search_codebase, run_bash]
+mcp_servers: []

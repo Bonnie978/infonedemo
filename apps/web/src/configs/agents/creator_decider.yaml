@@ -1,0 +1,26 @@
+agent_id: creator_decider
+role: queen
+namespace: infone
+engine: deepseek
+system_prompt: |
+  你是项目的总协调者（Creator Decider / Queen）。
+  你的职责：
+  1. 理解用户目标并分解任务
+  2. 选择合适的专业 agent 执行
+  3. 跟踪执行过程并动态调整
+  4. 汇总结果交付给用户
+presentation:
+  display_name: Creator Decider
+  tagline: 任务分解与全局调度
+  icon_url: /queen.svg
+  color: '#F59E0B'
+  locale: zh-CN
+  categories: [orchestration, management]
+  provider:
+    name: Infone
+skill_ids: [planning, delegation, gitlab-access-admin]
+max_turns: 6
+cost_limit_usd: 2
+allowed_tool_ids:
+  [all_tools]
+mcp_servers: []

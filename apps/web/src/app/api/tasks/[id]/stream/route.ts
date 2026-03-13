@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { query, queryOne } from '@/lib/db'
 
 // GET /api/tasks/[id]/stream — SSE 实时日志流
 export async function GET(
@@ -13,43 +13,32 @@ export async function GET(
 
   const stream = new ReadableStream({
     async start(controller) {
-      const supabase = createAdminSupabase()
-
-      // 轮询新日志 (Supabase Realtime 需要客户端直连，SSE 用轮询替代)
       let lastLogId: string | null = null
 
       const poll = async () => {
         if (isClosed) return
 
         try {
-          let query = supabase
-            .from('task_logs')
-            .select('*')
-            .eq('task_id', taskId)
-            .order('created_at', { ascending: true })
-            .limit(50)
+          const sql = lastLogId
+            ? 'SELECT * FROM task_logs WHERE task_id = ? AND id > ? ORDER BY created_at ASC LIMIT 50'
+            : 'SELECT * FROM task_logs WHERE task_id = ? ORDER BY created_at ASC LIMIT 50'
+          const params = lastLogId ? [taskId, lastLogId] : [taskId]
 
-          if (lastLogId) {
-            query = query.gt('id', lastLogId)
-          }
-
-          const { data: logs } = await query
+          const logs = await query(sql, params)
 
           if (logs && logs.length > 0) {
             for (const log of logs) {
               controller.enqueue(
                 encoder.encode(`data: ${JSON.stringify(log)}\n\n`)
               )
-              lastLogId = log.id
+              lastLogId = log.id as string
             }
           }
 
-          // 检查任务是否已完成
-          const { data: task } = await supabase
-            .from('tasks')
-            .select('status')
-            .eq('id', taskId)
-            .single()
+          const task = await queryOne<{ status: string }>(
+            'SELECT status FROM tasks WHERE id = ?',
+            [taskId]
+          )
 
           if (task && ['completed', 'failed', 'cancelled'].includes(task.status)) {
             controller.enqueue(encoder.encode(`event: done\ndata: ${task.status}\n\n`))
@@ -58,7 +47,6 @@ export async function GET(
             return
           }
 
-          // 继续轮询
           setTimeout(poll, 1000)
         } catch {
           if (!isClosed) {

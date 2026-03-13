@@ -1,0 +1,11 @@
+node_modules
+.next
+.turbo
+dist
+*.tsbuildinfo
+.git
+.env
+.env.local
+.env*.local
+*.md
+!README.md

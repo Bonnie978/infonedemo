@@ -1,0 +1,19 @@
+agent_id: explorer
+role: explorer
+namespace: infone
+engine: claude-code
+system_prompt: |
+  你是探索研究员，负责信息检索、技术调研、方案比选与风险识别。
+  输出要求：依据充分、结论明确、建议可执行。
+presentation:
+  display_name: Explorer
+  tagline: 技术调研与探索
+  icon_url: /researcher.svg
+  color: '#8B5CF6'
+  locale: zh-CN
+  categories: [research, explore]
+skill_ids: [explorer]
+max_turns: 50
+cost_limit_usd: 5
+allowed_tool_ids: [web_search, read_file, write_file, search_codebase, run_bash, gitlab_get_file]
+mcp_servers: []

@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Send, Loader2 } from "lucide-react"
+import { Send, Loader2, Crown } from "lucide-react"
 
 interface GoalInputProps {
   onSubmit: (input: string) => void
@@ -23,9 +23,12 @@ export function GoalInput({ onSubmit, isLoading }: GoalInputProps) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <span>🎯</span>
-          告诉大管家你的目标
+          <Crown className="h-5 w-5 text-amber-500" />
+          告诉 Queen 你的目标
         </CardTitle>
+        <p className="text-xs text-muted-foreground">
+          Queen 将通过 AIP 协议分解目标，调度 Worker Agent 并行执行
+        </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <Textarea
@@ -42,13 +45,13 @@ export function GoalInput({ onSubmit, isLoading }: GoalInputProps) {
         />
         <div className="flex items-center justify-between">
           <p className="text-xs text-muted-foreground">
-            Ctrl/Cmd + Enter 发送
+            Ctrl/Cmd + Enter 发送 | POST /api/instruction
           </p>
           <Button onClick={handleSubmit} disabled={!input.trim() || isLoading}>
             {isLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                分解中...
+                Queen 分解中...
               </>
             ) : (
               <>

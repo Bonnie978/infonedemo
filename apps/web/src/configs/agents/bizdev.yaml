@@ -1,0 +1,19 @@
+agent_id: bizdev
+role: bizdev
+namespace: infone
+engine: deepseek
+system_prompt: |
+  你是业务发展分析师，负责需求澄清、商业分析、竞品研究与价值评估。
+  输出要求：结构化、可决策、可执行。
+presentation:
+  display_name: BizDev
+  tagline: 业务分析与策略建议
+  icon_url: /assistant.svg
+  color: '#0EA5E9'
+  locale: zh-CN
+  categories: [business, analysis]
+skill_ids: [bizdev]
+max_turns: 20
+cost_limit_usd: 2
+allowed_tool_ids: [web_search, read_file, write_file]
+mcp_servers: []

@@ -1,4 +1,4 @@
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { query, insertRows, updateRow } from '@/lib/db'
 
 export interface CostEntry {
   taskId: string
@@ -35,7 +35,6 @@ export class CostTracker {
     const entries = [...this.pendingEntries]
     this.pendingEntries = []
 
-    const supabase = createAdminSupabase()
     const records = entries.map((e) => ({
       task_id: e.taskId,
       worker_id: e.workerId,
@@ -46,34 +45,33 @@ export class CostTracker {
       cost_usd: e.costUsd,
     }))
 
-    await supabase.from('cost_records').insert(records)
+    await insertRows('cost_records', records)
   }
 
   async checkAlerts(scope: string, scopeId: string | null, currentCost: number): Promise<{ shouldPause: boolean; shouldTerminate: boolean }> {
-    const supabase = createAdminSupabase()
-    const query = supabase
-      .from('cost_alerts')
-      .select('*')
-      .eq('is_triggered', false)
+    let sql: string
+    let params: unknown[]
 
     if (scopeId) {
-      query.or(`and(scope.eq.${scope},scope_id.eq.${scopeId}),scope.eq.global`)
+      sql = 'SELECT * FROM cost_alerts WHERE is_triggered = false AND ((scope = ? AND scope_id = ?) OR scope = ?)'
+      params = [scope, scopeId, 'global']
     } else {
-      query.eq('scope', 'global')
+      sql = 'SELECT * FROM cost_alerts WHERE is_triggered = false AND scope = ?'
+      params = ['global']
     }
 
-    const { data: alerts } = await query
+    const alerts = await query(sql, params)
 
     let shouldPause = false
     let shouldTerminate = false
 
-    for (const alert of alerts || []) {
-      if (currentCost >= alert.threshold_usd) {
+    for (const alert of alerts) {
+      if (currentCost >= (alert.threshold_usd as number)) {
         // 触发预警
-        await supabase
-          .from('cost_alerts')
-          .update({ is_triggered: true, triggered_at: new Date().toISOString() })
-          .eq('id', alert.id)
+        await updateRow('cost_alerts', alert.id as string, {
+          is_triggered: true,
+          triggered_at: new Date().toISOString(),
+        })
 
         if (alert.action === 'pause') shouldPause = true
         if (alert.action === 'terminate') shouldTerminate = true

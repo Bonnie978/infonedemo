@@ -1,5 +1,6 @@
 import { runAgent, type AgentRunConfig, type AgentRunResult } from './agent-runner'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { updateRow, insertRow } from '@/lib/db'
+import { getConfig } from '@/lib/config'
 
 interface RunningAgent {
   taskId: string
@@ -12,7 +13,7 @@ interface RunningAgent {
 
 class AgentManager {
   private runningAgents = new Map<string, RunningAgent>()
-  private readonly MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_AGENTS || '5')
+  private readonly MAX_CONCURRENT = getConfig().ants.max_concurrent_agents
 
   get activeCount(): number {
     return this.runningAgents.size
@@ -37,7 +38,10 @@ class AgentManager {
 
     const abortController = new AbortController()
 
-    const promise = runAgent(config).finally(() => {
+    const promise = runAgent({
+      ...config,
+      abortSignal: abortController.signal,
+    }).finally(() => {
       this.runningAgents.delete(config.taskId)
     })
 
@@ -58,24 +62,15 @@ class AgentManager {
     agent.abortController.abort()
     this.runningAgents.delete(taskId)
 
-    const supabase = createAdminSupabase()
     await Promise.all([
-      supabase
-        .from('tasks')
-        .update({ status: 'cancelled' })
-        .eq('id', taskId),
-      supabase
-        .from('workers')
-        .update({ status: 'idle', current_task_id: null })
-        .eq('id', agent.workerId),
-      supabase
-        .from('task_logs')
-        .insert({
-          task_id: taskId,
-          worker_id: agent.workerId,
-          log_type: 'system',
-          content: '任务被用户手动中断',
-        }),
+      updateRow('tasks', taskId, { status: 'cancelled' }),
+      updateRow('workers', agent.workerId, { status: 'idle', current_task_id: null }),
+      insertRow('task_logs', {
+        task_id: taskId,
+        worker_id: agent.workerId,
+        log_type: 'system',
+        content: '任务被用户手动中断',
+      }),
     ])
 
     return true

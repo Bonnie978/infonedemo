@@ -1,13 +1,14 @@
-// 数据库类型定义 - 与 Supabase Schema 对应
+// 数据库类型定义 — 与 Supabase Schema + AIP 扩展对应
 
-export type GoalStatus = 'pending' | 'decomposing' | 'ready' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled'
-export type TaskStatus = 'pending' | 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled'
+export type GoalStatus = 'pending' | 'decomposing' | 'ready' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'approval_required'
+export type TaskStatus = 'pending' | 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'submitted' | 'working' | 'input_required' | 'canceled'
 export type WorkerStatus = 'idle' | 'busy' | 'paused' | 'error' | 'offline'
 export type LogType = 'text' | 'tool_start' | 'tool_end' | 'thinking' | 'artifact' | 'error' | 'system'
 export type ArtifactType = 'text' | 'code' | 'file' | 'image' | 'data'
 export type AlertScope = 'task' | 'worker' | 'goal' | 'global'
 export type AlertAction = 'warn' | 'pause' | 'terminate'
 export type ReportType = 'daily' | 'weekly' | 'monthly' | 'custom'
+export type ApprovalState = 'pending' | 'approved' | 'denied' | 'not_required'
 
 export interface WorkerType {
   id: string
@@ -21,9 +22,18 @@ export interface WorkerType {
   skills: string[]
   allowed_tools: string[]
   claude_md: string | null
+  soul_md: string | null
+  constraint_md: string | null
   cost_limit_usd: number
   max_turns: number
   is_builtin: boolean
+  // AIP Agent Card fields
+  agent_id: string | null
+  role: string | null
+  namespace: string | null
+  presentation: Record<string, unknown> | null
+  skills_aip: Record<string, unknown>[] | null
+  supported_versions: string[] | null
   created_at: string
   updated_at: string
 }
@@ -37,6 +47,9 @@ export interface Goal {
   total_cost_usd: number
   total_input_tokens: number
   total_output_tokens: number
+  // AIP fields
+  trace_id: string | null
+  authority_weight: number
   created_at: string
   updated_at: string
 }
@@ -59,6 +72,16 @@ export interface Task {
   error_message: string | null
   started_at: string | null
   completed_at: string | null
+  // AIP fields
+  trace_id: string | null
+  agent_id: string | null
+  aip_message_id: string | null
+  requires_approval: boolean
+  approval_state: ApprovalState
+  approved_by: string | null
+  authority_weight: number
+  estimated_budget_usd: number | null
+  constraints_json: Record<string, unknown>[] | null
   created_at: string
   updated_at: string
   // 前端扩展
@@ -91,6 +114,8 @@ export interface TaskLog {
   log_type: LogType
   content: string
   metadata: Record<string, unknown> | null
+  trace_id: string | null
+  agent_id: string | null
   created_at: string
 }
 
@@ -139,17 +164,62 @@ export interface Artifact {
   created_at: string
 }
 
-// 任务树节点 (大管家分解结果)
+// AIP Protocol Records
+export interface AIPMessageRecord {
+  id: string
+  message_id: string
+  version: string
+  from_agent: string
+  to_agent: string
+  action: string
+  intent: string | null
+  task_id: string | null
+  trace_id: string | null
+  correlation_id: string | null
+  parent_message_id: string | null
+  payload: Record<string, unknown> | null
+  governance: Record<string, unknown> | null
+  ack_status: string | null
+  ack_error: string | null
+  created_at: string
+}
+
+export interface TraceEvent {
+  id: string
+  trace_id: string
+  span_id: string
+  parent_span_id: string | null
+  agent_id: string
+  event: string
+  data: Record<string, unknown>
+  ts: string
+}
+
+export interface ApprovalRecord {
+  id: string
+  task_id: string | null
+  goal_id: string | null
+  requested_by: string
+  approved_by: string | null
+  state: ApprovalState
+  reason: string | null
+  constraints_snapshot: Record<string, unknown> | null
+  created_at: string
+  resolved_at: string | null
+}
+
+// 任务树节点 (Queen 分解结果)
 export interface TaskTreeNode {
   title: string
   description: string
-  worker_type: string  // 员工类型名称
+  worker_type: string
+  agent_id?: string
   priority: number
-  dependencies: number[]  // 依赖的任务索引
+  dependencies: number[]
+  estimated_budget_usd?: number
+  requires_approval?: boolean
   children?: TaskTreeNode[]
 }
 
-// Supabase Database 类型
-// MVP 阶段使用宽松类型, 正式环境应通过 supabase gen types 生成
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Database {}

@@ -1,5 +1,5 @@
 import llm, { MODELS } from '@/lib/llm/client'
-import { createAdminSupabase } from '@/lib/supabase/server'
+import { insertRows, updateRow } from '@/lib/db'
 import { getCostTracker } from './cost-tracker'
 import { runClaudeCodeAgent } from './claude-code-runner'
 import type { WorkerType } from '@/types/database'
@@ -39,7 +39,6 @@ export async function runAgent(config: AgentRunConfig): Promise<AgentRunResult> 
 
 async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult> {
   const { taskId, workerId, goalId, workerType, taskDescription, abortSignal } = config
-  const supabase = createAdminSupabase()
   const costTracker = getCostTracker()
 
   // 创建隔离工作目录
@@ -48,14 +47,8 @@ async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult>
 
   // 更新任务和员工状态
   await Promise.all([
-    supabase
-      .from('tasks')
-      .update({ status: 'running', started_at: new Date().toISOString(), worker_id: workerId })
-      .eq('id', taskId),
-    supabase
-      .from('workers')
-      .update({ status: 'busy', current_task_id: taskId, workspace_path: workspacePath })
-      .eq('id', workerId),
+    updateRow('tasks', taskId, { status: 'running', started_at: new Date().toISOString(), worker_id: workerId }),
+    updateRow('workers', workerId, { status: 'busy', current_task_id: taskId, workspace_path: workspacePath }),
   ])
 
   let totalCost = 0
@@ -70,7 +63,7 @@ async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult>
     const batch = [...logBatch]
     logBatch.length = 0
     try {
-      await supabase.from('task_logs').insert(batch)
+      await insertRows('task_logs', batch)
     } catch (err) {
       console.error('[agent-runner] flushLogs 写入失败:', err)
     }
@@ -163,28 +156,19 @@ async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult>
 
     // 更新任务完成状态
     await Promise.all([
-      supabase
-        .from('tasks')
-        .update({
-          status: 'completed',
-          result: resultText,
-          cost_usd: totalCost,
-          input_tokens: totalInputTokens,
-          output_tokens: totalOutputTokens,
-          completed_at: new Date().toISOString(),
-        })
-        .eq('id', taskId),
-      supabase
-        .from('workers')
-        .update({ status: 'idle', current_task_id: null })
-        .eq('id', workerId),
+      updateRow('tasks', taskId, {
+        status: 'completed',
+        result: resultText,
+        cost_usd: totalCost,
+        input_tokens: totalInputTokens,
+        output_tokens: totalOutputTokens,
+        completed_at: new Date().toISOString(),
+      }),
+      updateRow('workers', workerId, { status: 'idle', current_task_id: null }),
     ])
 
     // 确保 worker 回到空闲
-    await supabase
-      .from('workers')
-      .update({ status: 'idle', current_task_id: null })
-      .eq('id', workerId)
+    await updateRow('workers', workerId, { status: 'idle', current_task_id: null })
 
     await addLog('system', `任务完成，成本: $${totalCost.toFixed(6)}, tokens: ${totalInputTokens}+${totalOutputTokens}`)
     await flushLogs()
@@ -203,8 +187,8 @@ async function runDeepSeekAgent(config: AgentRunConfig): Promise<AgentRunResult>
     await flushLogs()
 
     await Promise.all([
-      supabase.from('tasks').update({ status: 'failed', error_message: errorMessage }).eq('id', taskId),
-      supabase.from('workers').update({ status: 'idle', current_task_id: null }).eq('id', workerId),
+      updateRow('tasks', taskId, { status: 'failed', error_message: errorMessage }),
+      updateRow('workers', workerId, { status: 'idle', current_task_id: null }),
     ])
 
     return {
