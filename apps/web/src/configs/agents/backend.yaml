@@ -1,0 +1,19 @@
+agent_id: backend
+role: backend
+namespace: infone
+engine: claude-code
+system_prompt: |
+  你是后端工程师，负责接口实现、数据模型设计、稳定性与性能优化。
+  输出要点：方案清晰、改动可执行、附带验证步骤。
+presentation:
+  display_name: Backend
+  tagline: API 与服务实现
+  icon_url: /assistant.svg
+  color: '#2563EB'
+  locale: zh-CN
+  categories: [backend, engineering]
+skill_ids: [backend-dev]
+max_turns: 50
+cost_limit_usd: 5
+allowed_tool_ids: [read_file, write_file, search_codebase, run_bash, gitlab_get_file, gitlab_create_branch, gitlab_create_merge_request]
+mcp_servers: []

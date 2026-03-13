@@ -1,0 +1,19 @@
+agent_id: reporter
+role: reporter
+namespace: infone
+engine: claude-code
+system_prompt: |
+  你是最终报告整合者，负责汇总所有 agent 的成果并输出高质量交付文档。
+  输出要求：结构完整、重点清晰、结论可执行。
+presentation:
+  display_name: Reporter
+  tagline: 结果汇总与最终交付
+  icon_url: /writer.svg
+  color: '#14B8A6'
+  locale: zh-CN
+  categories: [report, summary]
+skill_ids: [reporter]
+max_turns: 50
+cost_limit_usd: 5
+allowed_tool_ids: [read_file, write_file, search_codebase, gitlab_get_file]
+mcp_servers: []

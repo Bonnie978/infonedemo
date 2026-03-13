@@ -4,9 +4,13 @@
 # Ports:
 #   21000  Queen (Next.js dashboard)
 #   21001  MySQL
-#   21002  worker-assistant
-#   21003  worker-researcher
-#   21004  worker-writer
+#   21002  backend
+#   21003  bizdev
+#   21004  explorer
+#   21005  frontend_uiux
+#   21006  qa
+#   21007  reporter
+#   21008  GitLab (HTTP)
 #
 # Usage:
 #   docker compose up -d
@@ -22,6 +26,28 @@ x-shared: &shared
   networks:
     - colony
   restart: unless-stopped
+
+x-worker-common: &worker-common
+  <<: *shared
+  environment:
+    AGENT_ROLE: worker
+    PORT: "8000"
+    MYSQL_HOST: mysql
+    MYSQL_PORT: "3306"
+    MYSQL_USER: infone
+    MYSQL_PASSWORD: infone
+    MYSQL_DATABASE: infone
+    GITLAB_URL: http://gitlab
+    GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
+  depends_on:
+    mysql:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+    interval: 10s
+    timeout: 5s
+    start_period: 20s
+    retries: 3
 
 services:
   # ─────────────── MySQL ───────────────
@@ -61,6 +87,8 @@ services:
       MYSQL_USER: infone
       MYSQL_PASSWORD: infone
       MYSQL_DATABASE: infone
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
       NODE_ENV: production
     volumes:
       - ./config.json:/app/config.json:ro
@@ -69,83 +97,140 @@ services:
       mysql:
         condition: service_healthy
 
-  # ─────────────── Worker: 通用助手 ───────────────
-  worker-assistant:
-    <<: *shared
-    container_name: infone-worker-assistant
+  # ─────────────── Worker: backend ───────────────
+  backend:
+    <<: *worker-common
+    container_name: infone-backend
     ports:
       - "21002:8000"
     environment:
       AGENT_ROLE: worker
-      AGENT_ID: worker-assistant
+      AGENT_ID: backend
       PORT: "8000"
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: infone
       MYSQL_PASSWORD: infone
       MYSQL_DATABASE: infone
-    depends_on:
-      mysql:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
 
-  # ─────────────── Worker: 研究员 ───────────────
-  worker-researcher:
-    <<: *shared
-    container_name: infone-worker-researcher
+  # ─────────────── Worker: bizdev ───────────────
+  bizdev:
+    <<: *worker-common
+    container_name: infone-bizdev
     ports:
       - "21003:8000"
     environment:
       AGENT_ROLE: worker
-      AGENT_ID: worker-researcher
+      AGENT_ID: bizdev
       PORT: "8000"
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: infone
       MYSQL_PASSWORD: infone
       MYSQL_DATABASE: infone
-    depends_on:
-      mysql:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
 
-  # ─────────────── Worker: 文档写手 ───────────────
-  worker-writer:
-    <<: *shared
-    container_name: infone-worker-writer
+  # ─────────────── Worker: explorer ───────────────
+  explorer:
+    <<: *worker-common
+    container_name: infone-explorer
     ports:
       - "21004:8000"
     environment:
       AGENT_ROLE: worker
-      AGENT_ID: worker-writer
+      AGENT_ID: explorer
       PORT: "8000"
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: infone
       MYSQL_PASSWORD: infone
       MYSQL_DATABASE: infone
-    depends_on:
-      mysql:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
+
+  # ─────────────── Worker: frontend_uiux ───────────────
+  frontend_uiux:
+    <<: *worker-common
+    container_name: infone-frontend-uiux
+    ports:
+      - "21005:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: frontend_uiux
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
+
+  # ─────────────── Worker: qa ───────────────
+  qa:
+    <<: *worker-common
+    container_name: infone-qa
+    ports:
+      - "21006:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: qa
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
+
+  # ─────────────── Worker: reporter ───────────────
+  reporter:
+    <<: *worker-common
+    container_name: infone-reporter
+    ports:
+      - "21007:8000"
+    environment:
+      AGENT_ROLE: worker
+      AGENT_ID: reporter
+      PORT: "8000"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: infone
+      MYSQL_PASSWORD: infone
+      MYSQL_DATABASE: infone
+      GITLAB_URL: http://gitlab
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:-}
+
+  # ─────────────── GitLab (shared repo) ───────────────
+  gitlab:
+    image: gitlab/gitlab-ce:17.6.1-ce.0
+    container_name: infone-gitlab
+    hostname: gitlab
+    shm_size: "256m"
+    ports:
+      - "21008:80"
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://localhost:21008'
+        nginx['listen_port'] = 80
+        gitlab_rails['initial_root_password'] = 'InfoneRoot#2026'
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+    networks:
+      - colony
+    restart: unless-stopped
 
 volumes:
   mysql_data:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:
 
 networks:
   colony:

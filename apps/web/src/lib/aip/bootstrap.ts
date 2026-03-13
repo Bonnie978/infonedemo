@@ -6,6 +6,7 @@ import { workerConfigs, queenConfig } from '@/configs/agents'
 import { getConfig } from '@/lib/config'
 import { buildAck } from './message'
 import { createLogger } from '@/lib/logger'
+import { provisionGitLabForAllAgents } from '@/lib/integrations/gitlab'
 import type { AIPAck, AIPMessage } from './types'
 
 const log = createLogger('AIP:Bootstrap')
@@ -55,6 +56,18 @@ export function bootstrapAIP(): void {
   getWorkerRegistry().syncConfigToDB().catch((err: unknown) => {
     log.warn('Config → DB sync failed (non-fatal)', { error: String(err) })
   })
+
+  provisionGitLabForAllAgents()
+    .then((res) => {
+      if (res.skipped) {
+        log.info('GitLab provisioning skipped (disabled or missing token)')
+      } else {
+        log.info('GitLab provisioning complete', { provisioned: res.provisioned, total: res.total })
+      }
+    })
+    .catch((err: unknown) => {
+      log.warn('GitLab provisioning failed (non-fatal)', { error: String(err) })
+    })
 }
 
 export function ensureBootstrapped(): void {

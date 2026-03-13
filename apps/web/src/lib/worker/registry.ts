@@ -138,7 +138,7 @@ class WorkerRegistry {
 
   /**
    * Upsert agent configs into the `worker_types` table so the DB
-   * always reflects what configs/agents/index.ts defines.
+   * always reflects what `configs/agents/*.json` defines.
    * This eliminates config-vs-DB drift (SHORTS S-004).
    */
   async syncConfigToDB(): Promise<void> {

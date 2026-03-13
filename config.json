@@ -18,6 +18,19 @@
       "model": "claude-sonnet-4-20250514"
     }
   },
+  "gitlab": {
+    "url": "http://localhost:21008",
+    "admin_token": "",
+    "root_username": "root",
+    "root_password": "InfoneRoot#2026",
+    "group_path": "infone",
+    "group_name": "Infone",
+    "project_path": "workspace",
+    "project_name": "Shared Workspace",
+    "default_access_level": 30,
+    "auto_provision": true,
+    "user_password_prefix": "InfoneAgent#"
+  },
   "ants": {
     "max_concurrent_agents": 5,
     "workspace_base": "/tmp/agent-workspaces",

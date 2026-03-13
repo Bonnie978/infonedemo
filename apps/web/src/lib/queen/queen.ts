@@ -6,6 +6,8 @@ import { buildSchedule } from './scheduler'
 import { decomposeGoal } from './decomposer'
 import { queenConfig } from '@/configs/agents'
 import { createLogger } from '@/lib/logger'
+import { grantProjectAccessByAgent, isGitLabEnabled } from '@/lib/integrations/gitlab'
+import { getConfig } from '@/lib/config'
 import type { AIPAck, AIPMessage, AIPTaskState } from '@/lib/aip/types'
 import type { Task, WorkerType } from '@/types/database'
 
@@ -88,6 +90,14 @@ export async function executeGoal(goalId: string, traceId?: string): Promise<voi
 
         if (!workerType) {
           throw new Error(`任务 ${task.id} 的 Worker 类型信息缺失`)
+        }
+
+        // Queen has GitLab admin token and proactively grants project access
+        // to the target agent before dispatching work.
+        const targetAgentId = task.agent_id || (workerType.agent_id as string | undefined)
+        if (isGitLabEnabled() && targetAgentId) {
+          const defaultLevel = getConfig().gitlab.default_access_level
+          await grantProjectAccessByAgent(targetAgentId, defaultLevel)
         }
 
         // Build AIP assign_task message
@@ -186,6 +196,14 @@ export async function executeGoal(goalId: string, traceId?: string): Promise<voi
     total_cost_usd: totalCost,
     elapsed_ms: elapsed(),
   })
+}
+
+export async function queenGrantGitLabAccess(
+  agentId: string,
+  accessLevel: number | 'guest' | 'reporter' | 'developer' | 'maintainer' | 'owner'
+): Promise<{ agent_id: string; username: string; access_level: number; project_id: number }> {
+  log.info('Queen granting GitLab access', { agent_id: agentId, access_level: accessLevel })
+  return await grantProjectAccessByAgent(agentId, accessLevel)
 }
 
 // ------ AIP Message Handler (Queen receives messages) ------

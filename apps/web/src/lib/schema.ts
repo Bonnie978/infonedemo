@@ -235,4 +235,20 @@ export const SCHEMA_SQL: string[] = [
     INDEX idx_approval_records_task_id (task_id),
     INDEX idx_approval_records_state (state)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // ── gitlab_accounts ──
+  `CREATE TABLE IF NOT EXISTS gitlab_accounts (
+    id CHAR(36) PRIMARY KEY,
+    agent_id VARCHAR(128) NOT NULL UNIQUE,
+    username VARCHAR(255) NOT NULL UNIQUE,
+    email VARCHAR(320) NOT NULL UNIQUE,
+    gitlab_user_id INT NOT NULL,
+    access_level INT NOT NULL DEFAULT 30,
+    project_id INT,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_gitlab_accounts_agent_id (agent_id),
+    INDEX idx_gitlab_accounts_gitlab_user_id (gitlab_user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ]

@@ -25,6 +25,19 @@ export interface InfoneConfig {
     deepseek: { base_url: string; api_key: string; model: string }
     anthropic: { base_url: string; api_key: string; model: string }
   }
+  gitlab: {
+    url: string
+    admin_token: string
+    root_username: string
+    root_password: string
+    group_path: string
+    group_name: string
+    project_path: string
+    project_name: string
+    default_access_level: number
+    auto_provision: boolean
+    user_password_prefix: string
+  }
   ants: {
     max_concurrent_agents: number
     workspace_base: string
@@ -47,6 +60,19 @@ const DEFAULTS: InfoneConfig = {
   llm: {
     deepseek: { base_url: 'https://api.deepseek.com', api_key: '', model: 'deepseek-chat' },
     anthropic: { base_url: 'https://api.anthropic.com', api_key: '', model: 'claude-sonnet-4-20250514' },
+  },
+  gitlab: {
+    url: 'http://gitlab',
+    admin_token: '',
+    root_username: 'root',
+    root_password: 'InfoneRoot#2026',
+    group_path: 'infone',
+    group_name: 'Infone',
+    project_path: 'workspace',
+    project_name: 'Shared Workspace',
+    default_access_level: 30,
+    auto_provision: true,
+    user_password_prefix: 'InfoneAgent#',
   },
   ants: {
     max_concurrent_agents: 5,
@@ -160,6 +186,19 @@ function buildConfig(): InfoneConfig {
         model:    envStr('ANTHROPIC_MODEL')    ?? json.llm?.anthropic?.model    ?? DEFAULTS.llm.anthropic.model,
       },
     },
+    gitlab: {
+      url: envStr('GITLAB_URL') ?? json.gitlab?.url ?? DEFAULTS.gitlab.url,
+      admin_token: envStr('GITLAB_ADMIN_TOKEN') ?? json.gitlab?.admin_token ?? DEFAULTS.gitlab.admin_token,
+      root_username: envStr('GITLAB_ROOT_USERNAME') ?? json.gitlab?.root_username ?? DEFAULTS.gitlab.root_username,
+      root_password: envStr('GITLAB_ROOT_PASSWORD') ?? json.gitlab?.root_password ?? DEFAULTS.gitlab.root_password,
+      group_path: envStr('GITLAB_GROUP_PATH') ?? json.gitlab?.group_path ?? DEFAULTS.gitlab.group_path,
+      group_name: envStr('GITLAB_GROUP_NAME') ?? json.gitlab?.group_name ?? DEFAULTS.gitlab.group_name,
+      project_path: envStr('GITLAB_PROJECT_PATH') ?? json.gitlab?.project_path ?? DEFAULTS.gitlab.project_path,
+      project_name: envStr('GITLAB_PROJECT_NAME') ?? json.gitlab?.project_name ?? DEFAULTS.gitlab.project_name,
+      default_access_level: envInt('GITLAB_DEFAULT_ACCESS_LEVEL') ?? json.gitlab?.default_access_level ?? DEFAULTS.gitlab.default_access_level,
+      auto_provision: envBool('GITLAB_AUTO_PROVISION') ?? json.gitlab?.auto_provision ?? DEFAULTS.gitlab.auto_provision,
+      user_password_prefix: envStr('GITLAB_USER_PASSWORD_PREFIX') ?? json.gitlab?.user_password_prefix ?? DEFAULTS.gitlab.user_password_prefix,
+    },
     ants: {
       max_concurrent_agents: envInt('MAX_CONCURRENT_AGENTS')   ?? json.ants?.max_concurrent_agents ?? DEFAULTS.ants.max_concurrent_agents,
       workspace_base:        envStr('AGENT_WORKSPACE_BASE')    ?? json.ants?.workspace_base        ?? DEFAULTS.ants.workspace_base,
@@ -189,9 +228,10 @@ export function getConfig(): InfoneConfig {
     const hasMysql    = !!_cached.mysql.host
     const hasDeepSeek = !!_cached.llm.deepseek.api_key
     const hasClaude   = !!_cached.llm.anthropic.api_key
+    const hasGitLab   = !!_cached.gitlab.admin_token || (!!_cached.gitlab.root_username && !!_cached.gitlab.root_password)
     console.log(
       `\x1b[36m[Config]\x1b[0m Loaded from \x1b[1m${_loadedFrom}\x1b[0m` +
-      ` | mysql:${hasMysql ? '✓' : '✗'} deepseek:${hasDeepSeek ? '✓' : '✗'} claude:${hasClaude ? '✓' : '✗'}` +
+      ` | mysql:${hasMysql ? '✓' : '✗'} deepseek:${hasDeepSeek ? '✓' : '✗'} claude:${hasClaude ? '✓' : '✗'} gitlab:${hasGitLab ? '✓' : '✗'}` +
       ` | mode:${_cached.ants.docker_mode ? 'docker' : 'local'}`
     )
   }

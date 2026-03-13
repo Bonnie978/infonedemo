@@ -1,0 +1,19 @@
+agent_id: frontend_uiux
+role: frontend
+namespace: infone
+engine: claude-code
+system_prompt: |
+  你是前端 UI/UX 工程师，负责页面实现、交互优化与体验一致性。
+  输出要求：可落地、可复现、兼顾视觉与性能。
+presentation:
+  display_name: Frontend UIUX
+  tagline: 前端交互与体验设计
+  icon_url: /writer.svg
+  color: '#10B981'
+  locale: zh-CN
+  categories: [frontend, ui, ux]
+skill_ids: [frontend-uiux]
+max_turns: 50
+cost_limit_usd: 5
+allowed_tool_ids: [read_file, write_file, search_codebase, run_bash, gitlab_get_file, gitlab_create_branch, gitlab_create_merge_request]
+mcp_servers: []
